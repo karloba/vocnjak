@@ -1,0 +1,162 @@
+// Dashboard (home): stats, karenca warnings, backup nudge, quick add,
+// current-year yield by species, recent activity.
+
+import { getAll, getSetting } from '../db.js';
+import { t, getLang, formatDate } from '../i18n.js';
+import { el, emptyState, speciesDot, navigate, fmtKg, todayISO, addDaysISO } from '../ui.js';
+import { RECORD_ICONS, SPECIES } from '../constants.js';
+
+function recordSummary(r) {
+  switch (r.type) {
+    case 'harvest': return fmtKg(r.quantityKg);
+    case 'spray': return r.product || '';
+    case 'fertilize': return r.product || '';
+    case 'prune': return r.pruneKind ? t(`prune.${r.pruneKind}`) : '';
+    case 'care': return r.subtype ? t(`care.${r.subtype}`) : '';
+    case 'observation': return r.pestOrDisease || '';
+    default: return '';
+  }
+}
+
+// Local "YYYY-MM-DD" of an ISO datetime string.
+function dayOf(isoDateTime) {
+  const d = new Date(isoDateTime);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export async function render(container) {
+  const trees = await getAll('trees');
+  const records = await getAll('records');
+  const lastBackup = await getSetting('lastBackup');
+
+  const year = new Date().getFullYear();
+  const today = todayISO();
+  const treeMap = new Map(trees.map((tree) => [tree.id, tree]));
+
+  // ----- 1. Stats -----
+  const aliveCount = trees.filter((tree) => tree.status === 'alive').length;
+  const harvestsThisYear = records.filter(
+    (r) => r.type === 'harvest' && String(r.date || '').startsWith(`${year}-`),
+  );
+  const yieldTotal = harvestsThisYear.reduce((sum, r) => sum + (Number(r.quantityKg) || 0), 0);
+
+  const statTile = (num, label) => el('div', { class: 'stat-tile' },
+    el('div', { class: 'stat-num' }, num),
+    el('div', { class: 'stat-label' }, label),
+  );
+  container.append(el('div', { class: 'stat-grid' },
+    statTile(aliveCount, t('dash.stat_trees')),
+    statTile(records.length, t('dash.stat_records')),
+    statTile(fmtKg(yieldTotal), t('dash.stat_yield', { year })),
+  ));
+
+  // ----- 2. Active pre-harvest intervals (karenca) -----
+  const activePhis = records
+    .filter((r) => r.type === 'spray' && typeof r.phiDays === 'number'
+      && !Number.isNaN(r.phiDays) && r.date)
+    .map((r) => ({ record: r, safeDate: addDaysISO(r.date, r.phiDays) }))
+    .filter((x) => x.safeDate >= today)
+    .sort((a, b) => (a.safeDate < b.safeDate ? -1 : a.safeDate > b.safeDate ? 1 : 0));
+
+  if (activePhis.length) {
+    container.append(el('div', { class: 'warn-card' },
+      el('p', { class: 'warn-title' }, '⚠️', t('dash.karenca_title')),
+      el('ul', {},
+        activePhis.map(({ record, safeDate }) => el('li', {},
+          t('dash.karenca_item', { product: record.product || '', date: formatDate(safeDate) })
+            + ' · ' + t('rec.trees_count', { n: (record.treeIds || []).length }),
+        )),
+      ),
+    ));
+  }
+
+  // ----- 3. Backup nudge -----
+  if (lastBackup) {
+    const backupDay = dayOf(lastBackup);
+    const n = Math.round((Date.parse(today) - Date.parse(backupDay)) / 86400000);
+    // Croatian: numbers ending in 1 (except 11) take the singular "dan".
+    const hrSingular = getLang() === 'hr' && n % 10 === 1 && n % 100 !== 11;
+    const when = backupDay === today ? t('common.today')
+      : n === 1 ? t('dash.yesterday')
+        : t(hrSingular ? 'dash.days_ago_one' : 'dash.days_ago', { n });
+    container.append(el('p', { class: 'hint' }, t('dash.backup_last', { when })));
+  } else if (trees.length) {
+    container.append(el('p', { class: 'hint' }, t('dash.backup_never')));
+  }
+
+  // Fresh orchard: nothing at all yet -> invite, skip the remaining sections.
+  if (!records.length && !trees.length) {
+    container.append(emptyState('🍏', t('dash.no_activity'), t('tree.add_first'),
+      () => navigate('#/tree/new?bulk=1')));
+    return;
+  }
+
+  // ----- 4. Quick add -----
+  container.append(
+    el('h2', { class: 'section-title' }, t('dash.quick_add')),
+    el('div', { class: 'chips' },
+      ['spray', 'harvest', 'observation'].map((type) => el('button', {
+        class: 'chip',
+        onclick: () => navigate(`#/record/new?type=${type}`),
+      }, RECORD_ICONS[type], t(`type.${type}`))),
+    ),
+  );
+
+  // ----- 5. Yield by species (current year) -----
+  if (trees.length) {
+    container.append(el('h2', { class: 'section-title' }, t('dash.yield_year', { year })));
+    // A multi-tree harvest's total is split evenly across its (still existing)
+    // trees, then summed per species.
+    const totals = {};
+    for (const r of harvestsThisYear) {
+      const found = (r.treeIds || []).map((id) => treeMap.get(id)).filter(Boolean);
+      if (!found.length) continue;
+      const share = (Number(r.quantityKg) || 0) / found.length;
+      for (const tree of found) totals[tree.species] = (totals[tree.species] || 0) + share;
+    }
+    const speciesRows = SPECIES.filter((s) => totals[s]);
+    if (speciesRows.length) {
+      container.append(el('div', { class: 'card' },
+        el('table', { class: 'yield-table' },
+          el('tbody', {},
+            speciesRows.map((s) => el('tr', {},
+              el('td', {}, speciesDot(s), ' ', t(`species.${s}`)),
+              el('td', { class: 'num' }, fmtKg(totals[s])),
+            )),
+          ),
+        ),
+      ));
+    } else {
+      container.append(el('p', { class: 'hint' }, t('dash.no_yield', { year })));
+    }
+  }
+
+  // ----- 6. Recent activity -----
+  container.append(el('h2', { class: 'section-title' }, t('dash.recent')));
+  const recent = [...records]
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) // stable: ties keep insertion order
+    .slice(0, 10);
+
+  if (!recent.length) {
+    container.append(el('p', { class: 'hint' }, t('dash.no_activity')));
+    return;
+  }
+
+  container.append(el('div', { class: 'list' },
+    recent.map((r) => {
+      const treeIds = r.treeIds || [];
+      const onlyTree = treeIds.length === 1 ? treeMap.get(treeIds[0]) : null;
+      return el('a', { class: 'list-item', href: `#/record/${r.id}/edit` },
+        el('span', { class: 'tl-icon', 'aria-hidden': 'true' }, RECORD_ICONS[r.type]),
+        el('div', { class: 'li-main' },
+          el('div', { class: 'li-title' },
+            [t(`type.${r.type}`), recordSummary(r)].filter(Boolean).join(' · ')),
+          el('div', { class: 'li-sub' },
+            onlyTree ? onlyTree.label : t('rec.trees_count', { n: treeIds.length })),
+        ),
+        el('div', { class: 'li-side' }, formatDate(r.date)),
+      );
+    }),
+  ));
+}

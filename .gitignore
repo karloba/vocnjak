@@ -1,0 +1,8 @@
+# Never commit personal data exports to the (public) repo
+*.backup.json
+vocnjak-*.csv
+backups/
+
+# OS noise
+Thumbs.db
+.DS_Store
