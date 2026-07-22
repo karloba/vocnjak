@@ -3,14 +3,12 @@
 import { getSetting, setSetting } from '../db.js';
 import { t, getLang, setLang } from '../i18n.js';
 import { el, toast, confirmDialog, navigate } from '../ui.js';
-import { APP_VERSION, DEFAULT_LAYOUT } from '../constants.js';
+import { APP_VERSION, normalizeLayout } from '../constants.js';
 import { exportBackup, importBackup, exportHarvestCSV } from '../backup.js';
 
 export async function render(container) {
-  const saved = await getSetting('layout');
   // Local editable copy of the layout — persisted only when Save is tapped.
-  const rows = ((saved && Array.isArray(saved.rows) && saved.rows.length) ? saved.rows : DEFAULT_LAYOUT.rows)
-    .map((r) => ({ number: Number(r.number), positions: Number(r.positions) || 10 }));
+  const { areas, rows } = normalizeLayout(await getSetting('layout'));
 
   container.append(el('h1', { class: 'page-title' }, t('set.title')));
 
@@ -34,27 +32,59 @@ export async function render(container) {
     return Math.min(60, Math.max(1, Math.round(Number(v)) || 10));
   }
 
+  const areaName = (i) => areas[i].name.trim() || t('map.area_fallback', { n: i + 1 });
+
   function drawLayout() {
     layoutHost.innerHTML = '';
     layoutHost.append(
+      // Orchard areas: one name input each. Rows are assigned to an area below.
+      ...areas.map((area, i) => el('div', { class: 'row', style: 'margin-bottom:8px' },
+        el('span', { class: 'muted', style: 'flex:0 0 auto' }, `${i + 1}.`),
+        el('input', {
+          type: 'text',
+          value: area.name,
+          placeholder: t('set.area_name_ph'),
+          oninput: (e) => { area.name = e.target.value; },
+        }),
+      )),
+      el('div', { class: 'row', style: 'margin-bottom:16px;justify-content:flex-end' },
+        el('button', {
+          class: 'btn btn-ghost btn-sm',
+          onclick: () => { areas.push({ name: '' }); drawLayout(); },
+        }, t('set.add_area')),
+        el('button', {
+          class: 'btn btn-ghost btn-sm',
+          disabled: areas.length <= 1,
+          onclick: () => {
+            areas.pop();
+            for (const row of rows) if (row.area >= areas.length) row.area = areas.length - 1;
+            drawLayout();
+          },
+        }, t('set.remove_area')),
+      ),
       ...rows.map((row) => el('div', { class: 'row', style: 'margin-bottom:8px' },
-        el('span', {}, t('map.row', { n: row.number })),
+        el('span', { style: 'flex:0 0 auto' }, t('map.row', { n: row.number })),
         el('input', {
           type: 'number',
           min: '1',
           max: '60',
           value: row.positions,
-          style: 'width:90px;flex:0 0 auto',
+          style: 'width:80px;flex:0 0 auto',
           oninput: (e) => { row.positions = e.target.value; },
         }),
-        el('span', { class: 'muted' }, t('set.positions')),
+        el('span', { class: 'muted', style: 'flex:0 0 auto' }, t('set.positions')),
+        areas.length > 1 ? el('select', {
+          'aria-label': t('set.area'),
+          style: 'flex:1;min-width:104px',
+          onchange: (e) => { row.area = Number(e.target.value); },
+        }, areas.map((a, i) => el('option', { value: i, selected: row.area === i }, areaName(i)))) : null,
       )),
       el('div', { class: 'btn-row' },
         el('button', {
           class: 'btn btn-ghost btn-sm',
           onclick: () => {
-            const last = rows.length ? rows[rows.length - 1].number : 0;
-            rows.push({ number: last + 1, positions: 10 });
+            const last = rows.length ? Math.max(...rows.map((r) => r.number)) : 0;
+            rows.push({ number: last + 1, positions: 10, area: areas.length - 1 });
             drawLayout();
           },
         }, t('set.add_row')),
@@ -68,7 +98,10 @@ export async function render(container) {
           onclick: async () => {
             try {
               for (const row of rows) row.positions = clampPositions(row.positions);
-              await setSetting('layout', { rows: rows.map((r) => ({ number: r.number, positions: r.positions })) });
+              await setSetting('layout', {
+                areas: areas.map((a) => ({ name: a.name.trim() })),
+                rows: rows.map((r) => ({ number: r.number, positions: r.positions, area: r.area || 0 })),
+              });
               drawLayout();
               toast(t('set.layout_saved'));
             } catch {

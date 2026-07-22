@@ -48,7 +48,16 @@ function matchRoute(segs) {
   return { view: dashboard, params: {} };
 }
 
-async function route() {
+// Renders are serialized: two rapid hash changes would otherwise interleave
+// their async renders and append both views into the container.
+let routeChain = Promise.resolve();
+
+function route() {
+  routeChain = routeChain.then(doRoute);
+  return routeChain;
+}
+
+async function doRoute() {
   const { segs, query } = parseHash();
   const { view, params } = matchRoute(segs);
   revokeAll(); // release photo object URLs from the previous view

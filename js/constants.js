@@ -54,3 +54,20 @@ export const DEFAULT_LAYOUT = {
     { number: 7, positions: 10 },
   ],
 };
+
+// Layout v2 adds orchard areas: { areas: [{name}], rows: [{number, positions, area}] }
+// where `area` is an index into `areas`. This normalizer accepts both the old
+// { rows } shape (from existing settings/backups) and the new one, so no
+// stored data ever needs migrating.
+export function normalizeLayout(layout) {
+  const src = (layout && Array.isArray(layout.rows) && layout.rows.length) ? layout : DEFAULT_LAYOUT;
+  const areas = (Array.isArray(src.areas) && src.areas.length)
+    ? src.areas.map((a) => ({ name: String(a.name || '') }))
+    : [{ name: '' }];
+  const rows = src.rows.map((r) => ({
+    number: Number(r.number),
+    positions: Number(r.positions) || 10,
+    area: Math.min(Math.max(0, Number(r.area) || 0), areas.length - 1),
+  }));
+  return { areas, rows };
+}

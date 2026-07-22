@@ -5,7 +5,7 @@
 import { getAll, getSetting } from '../db.js';
 import { t, getLang } from '../i18n.js';
 import { el, emptyState, navigate, speciesDot } from '../ui.js';
-import { SPECIES, SPECIES_COLORS, SPECIES_SHORT, DEFAULT_LAYOUT } from '../constants.js';
+import { SPECIES, SPECIES_COLORS, SPECIES_SHORT, normalizeLayout } from '../constants.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -32,24 +32,39 @@ function svgEl(tag, attrs = {}, ...children) {
   return node;
 }
 
-// Union of configured layout rows and rows actually used by trees, so a tree
-// planted outside the configured layout is still visible on the map.
-function effectiveRows(layout, trees) {
-  const rowMap = new Map(); // row number -> positions
-  for (const row of layout.rows || []) {
+// Union of configured layout rows and rows actually used by trees (so a tree
+// planted outside the configured layout is still visible), grouped by orchard
+// area. Rows unknown to the layout land in the first area.
+function effectiveAreas(layout, trees) {
+  const rowMap = new Map(); // row number -> { positions, area }
+  for (const row of layout.rows) {
     const n = Number(row.number);
     if (!Number.isFinite(n)) continue;
-    rowMap.set(n, Math.max(rowMap.get(n) || 0, Number(row.positions) || 0));
+    const prev = rowMap.get(n);
+    rowMap.set(n, {
+      positions: Math.max(prev ? prev.positions : 0, Number(row.positions) || 0),
+      area: prev ? prev.area : row.area,
+    });
   }
   for (const tree of trees) {
     const n = Number(tree.row);
     if (!Number.isFinite(n) || n <= 0) continue;
     const pos = Number(tree.position);
-    rowMap.set(n, Math.max(rowMap.get(n) || 0, Number.isFinite(pos) ? pos : 0));
+    const prev = rowMap.get(n);
+    rowMap.set(n, {
+      positions: Math.max(prev ? prev.positions : 0, Number.isFinite(pos) ? pos : 0),
+      area: prev ? prev.area : 0,
+    });
   }
-  return [...rowMap.entries()]
-    .map(([number, positions]) => ({ number, positions }))
-    .sort((a, b) => a.number - b.number);
+
+  const areas = layout.areas.map((a, i) => ({
+    name: a.name || t('map.area_fallback', { n: i + 1 }),
+    rows: [],
+  }));
+  for (const [number, info] of [...rowMap.entries()].sort((a, b) => a[0] - b[0])) {
+    (areas[info.area] || areas[0]).rows.push({ number, positions: info.positions });
+  }
+  return areas.filter((a) => a.rows.length);
 }
 
 function buildSvg(rows, trees) {
@@ -107,7 +122,7 @@ function buildSvg(rows, trees) {
 }
 
 export async function render(container) {
-  const layout = (await getSetting('layout')) || DEFAULT_LAYOUT;
+  const layout = normalizeLayout(await getSetting('layout'));
   const trees = await getAll('trees');
 
   if (!trees.length) {
@@ -126,7 +141,17 @@ export async function render(container) {
       el('h1', { class: 'page-title' }, t('map.title')),
     ),
     el('p', { class: 'hint' }, t('map.hint')),
-    el('div', { class: 'map-wrap' }, buildSvg(effectiveRows(layout, trees), trees)),
+  );
+
+  const areaGroups = effectiveAreas(layout, trees);
+  for (const area of areaGroups) {
+    if (areaGroups.length > 1) {
+      container.append(el('h2', { class: 'section-title' }, area.name));
+    }
+    container.append(el('div', { class: 'map-wrap' }, buildSvg(area.rows, trees)));
+  }
+
+  container.append(
     el('div', { class: 'card' },
       el('div', { class: 'section-title' }, t('map.legend')),
       el('div', { class: 'legend' },
