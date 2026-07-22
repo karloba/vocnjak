@@ -13,6 +13,7 @@ const dict = {
     'nav.map': 'Map',
     'nav.settings': 'Settings',
     'nav.main': 'Main navigation',
+    'scope.all': 'All',
 
     'common.save': 'Save',
     'common.cancel': 'Cancel',
@@ -208,6 +209,7 @@ const dict = {
     'nav.map': 'Karta',
     'nav.settings': 'Postavke',
     'nav.main': 'Glavna navigacija',
+    'scope.all': 'Sve',
 
     'common.save': 'Spremi',
     'common.cancel': 'Odustani',

@@ -4,7 +4,8 @@ import { openDb, getSetting, setSetting } from './db.js';
 import { t, getLang } from './i18n.js';
 import { el, sheet, navigate } from './ui.js';
 import { revokeAll } from './photos.js';
-import { RECORD_TYPES, RECORD_ICONS, DEFAULT_LAYOUT } from './constants.js';
+import { RECORD_TYPES, RECORD_ICONS, DEFAULT_LAYOUT, normalizeLayout } from './constants.js';
+import { getScope, setScope, clampScope } from './scope.js';
 
 import * as dashboard from './views/dashboard.js';
 import * as trees from './views/trees.js';
@@ -57,10 +58,34 @@ function route() {
   return routeChain;
 }
 
+// Orchard tabs in the header. Hidden for single-orchard layouts; refreshed on
+// every route so renames/additions from Settings show up immediately.
+async function renderScopeBar() {
+  const host = document.getElementById('scopebar');
+  const layout = normalizeLayout(await getSetting('layout'));
+  if (layout.areas.length <= 1) {
+    host.innerHTML = '';
+    host.style.display = 'none';
+    return;
+  }
+  const scope = clampScope(getScope(), layout);
+  host.innerHTML = '';
+  host.style.display = '';
+  const btn = (label, val) => el('button', {
+    class: `scope-btn${scope === val ? ' scope-on' : ''}`,
+    onclick: () => { if (scope !== val) setScope(val); },
+  }, label);
+  host.append(
+    btn(t('scope.all'), null),
+    ...layout.areas.map((a, i) => btn(a.name || t('map.area_fallback', { n: i + 1 }), i)),
+  );
+}
+
 async function doRoute() {
   const { segs, query } = parseHash();
   const { view, params } = matchRoute(segs);
   revokeAll(); // release photo object URLs from the previous view
+  await renderScopeBar();
   const container = document.getElementById('view');
   container.innerHTML = '';
   container.scrollTop = 0;
@@ -132,6 +157,7 @@ async function boot() {
   await route();
   window.addEventListener('hashchange', route);
   window.addEventListener('orchard:langchange', () => { renderNav(); route(); });
+  window.addEventListener('orchard:scopechange', route);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }

@@ -6,6 +6,7 @@ import { getAll, getSetting } from '../db.js';
 import { t, getLang } from '../i18n.js';
 import { el, emptyState, navigate, speciesDot } from '../ui.js';
 import { SPECIES, SPECIES_COLORS, SPECIES_SHORT, normalizeLayout } from '../constants.js';
+import { getScope, clampScope, filterTreesByScope } from '../scope.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -135,8 +136,10 @@ export async function render(container) {
     return;
   }
 
+  const scope = clampScope(getScope(), layout);
+  const scopedTrees = filterTreesByScope(trees, layout, scope);
   const counts = {};
-  for (const tree of trees) counts[tree.species] = (counts[tree.species] || 0) + 1;
+  for (const tree of scopedTrees) counts[tree.species] = (counts[tree.species] || 0) + 1;
 
   container.append(
     el('div', { class: 'page-head' },
@@ -145,7 +148,8 @@ export async function render(container) {
     el('p', { class: 'hint' }, t('map.hint')),
   );
 
-  const areaGroups = effectiveAreas(layout, trees);
+  let areaGroups = effectiveAreas(layout, trees);
+  if (scope !== null) areaGroups = areaGroups.filter((_, i) => i === scope);
   for (const area of areaGroups) {
     if (areaGroups.length > 1) {
       container.append(el('h2', { class: 'section-title' }, area.name));

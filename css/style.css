@@ -54,6 +54,33 @@ body {
 }
 .brand { font-weight: 700; font-size: 18px; letter-spacing: 0.2px; }
 
+/* Orchard scope tabs (shown only when more than one orchard is configured) */
+.scope-bar {
+  display: flex;
+  gap: 6px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 16px 10px;
+  flex-wrap: wrap;
+}
+.scope-btn {
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: transparent;
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.scope-on {
+  background: #fff;
+  border-color: #fff;
+  color: var(--c-primary-dark);
+  font-weight: 700;
+}
+
 /* ---------- Main view ---------- */
 
 #view {

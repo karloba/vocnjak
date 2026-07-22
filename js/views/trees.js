@@ -1,9 +1,10 @@
 // Trees list: search, species filter chips, sorted by row/position.
 
-import { getAll } from '../db.js';
+import { getAll, getSetting } from '../db.js';
 import { t } from '../i18n.js';
 import { el, emptyState, speciesDot, navigate, sheet } from '../ui.js';
-import { SPECIES } from '../constants.js';
+import { SPECIES, normalizeLayout } from '../constants.js';
+import { getScope, clampScope, filterTreesByScope } from '../scope.js';
 
 const currentYear = () => new Date().getFullYear();
 
@@ -16,7 +17,9 @@ function sortTrees(a, b) {
 }
 
 export async function render(container) {
-  const trees = (await getAll('trees')).sort(sortTrees);
+  const layout = normalizeLayout(await getSetting('layout'));
+  const scope = clampScope(getScope(), layout);
+  const trees = filterTreesByScope(await getAll('trees'), layout, scope).sort(sortTrees);
 
   let query = '';
   let speciesFilter = null; // null = all

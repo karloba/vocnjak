@@ -5,6 +5,7 @@ import { getAll, getSetting } from '../db.js';
 import { t, getLang, formatDate } from '../i18n.js';
 import { el, emptyState, speciesDot, navigate, fmtKg, todayISO, addDaysISO } from '../ui.js';
 import { RECORD_ICONS, SPECIES, normalizeLayout } from '../constants.js';
+import { getScope, clampScope, filterTreesByScope } from '../scope.js';
 
 function recordSummary(r) {
   switch (r.type) {
@@ -26,20 +27,35 @@ function dayOf(isoDateTime) {
 }
 
 export async function render(container) {
-  const trees = await getAll('trees');
-  const records = await getAll('records');
+  const layout = normalizeLayout(await getSetting('layout'));
+  const scope = clampScope(getScope(), layout);
+  const allTrees = await getAll('trees');
+  const trees = filterTreesByScope(allTrees, layout, scope);
+  const scopedIds = new Set(trees.map((tree) => tree.id));
+  const allRecords = await getAll('records');
+  // In a scoped view, a record counts if it touches at least one scoped tree.
+  const records = scope === null
+    ? allRecords
+    : allRecords.filter((r) => (r.treeIds || []).some((id) => scopedIds.has(id)));
   const lastBackup = await getSetting('lastBackup');
 
   const year = new Date().getFullYear();
   const today = todayISO();
-  const treeMap = new Map(trees.map((tree) => [tree.id, tree]));
+  const treeMap = new Map(allTrees.map((tree) => [tree.id, tree]));
 
   // ----- 1. Stats -----
   const aliveCount = trees.filter((tree) => tree.status === 'alive').length;
   const harvestsThisYear = records.filter(
     (r) => r.type === 'harvest' && String(r.date || '').startsWith(`${year}-`),
   );
-  const yieldTotal = harvestsThisYear.reduce((sum, r) => sum + (Number(r.quantityKg) || 0), 0);
+  // Scoped view: a cross-orchard harvest contributes only its scoped trees' share.
+  const yieldTotal = harvestsThisYear.reduce((sum, r) => {
+    if (scope === null) return sum + (Number(r.quantityKg) || 0);
+    const found = (r.treeIds || []).map((id) => treeMap.get(id)).filter(Boolean);
+    if (!found.length) return sum;
+    const share = (Number(r.quantityKg) || 0) / found.length;
+    return sum + share * found.filter((tree) => scopedIds.has(tree.id)).length;
+  }, 0);
 
   const statTile = (num, label) => el('div', { class: 'stat-tile' },
     el('div', { class: 'stat-num' }, num),
@@ -65,7 +81,11 @@ export async function render(container) {
       el('ul', {},
         activePhis.map(({ record, safeDate }) => el('li', {},
           t('dash.karenca_item', { product: record.product || '', date: formatDate(safeDate) })
-            + ' · ' + t('rec.trees_count', { n: (record.treeIds || []).length }),
+            + ' · ' + t('rec.trees_count', {
+              n: scope === null
+                ? (record.treeIds || []).length
+                : (record.treeIds || []).filter((id) => scopedIds.has(id)).length,
+            }),
         )),
       ),
     ));
@@ -106,20 +126,22 @@ export async function render(container) {
   // ----- 5. Yield by species (current year), split per orchard area -----
   if (trees.length) {
     container.append(el('h2', { class: 'section-title' }, t('dash.yield_year', { year })));
-    const layout = normalizeLayout(await getSetting('layout'));
     const rowToArea = new Map(layout.rows.map((r) => [r.number, r.area]));
     const areaOf = (tree) => rowToArea.get(Number(tree.row)) ?? 0;
     const areaName = (i) => layout.areas[i].name || t('map.area_fallback', { n: i + 1 });
-    const multiArea = layout.areas.length > 1;
+    // When scoped to one orchard the split headings are redundant.
+    const multiArea = scope === null && layout.areas.length > 1;
 
     // A multi-tree harvest's total is split evenly across its (still existing)
-    // trees, then summed per orchard area and species.
+    // trees, then summed per orchard area and species. In a scoped view only
+    // the scoped trees' shares are counted.
     const areaTotals = layout.areas.map(() => ({}));
     for (const r of harvestsThisYear) {
       const found = (r.treeIds || []).map((id) => treeMap.get(id)).filter(Boolean);
       if (!found.length) continue;
       const share = (Number(r.quantityKg) || 0) / found.length;
       for (const tree of found) {
+        if (scope !== null && !scopedIds.has(tree.id)) continue;
         const totals = areaTotals[areaOf(tree)] || areaTotals[0];
         totals[tree.species] = (totals[tree.species] || 0) + share;
       }

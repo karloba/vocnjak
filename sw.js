@@ -1,7 +1,7 @@
 // Service worker: cache-first app shell. Bump CACHE_VERSION on every deploy.
 // All URLs are RELATIVE so the app works under the /vocnjak/ GitHub Pages prefix.
 
-const CACHE_VERSION = 'orchard-v5';
+const CACHE_VERSION = 'orchard-v6';
 
 const SHELL = [
   './',
@@ -13,6 +13,7 @@ const SHELL = [
   './js/db.js',
   './js/i18n.js',
   './js/ui.js',
+  './js/scope.js',
   './js/photos.js',
   './js/backup.js',
   './js/views/dashboard.js',

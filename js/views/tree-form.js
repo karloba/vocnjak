@@ -4,6 +4,7 @@ import { get, getAll, put, bulkPut, uid, deleteTreeCascade, getSetting } from '.
 import { t } from '../i18n.js';
 import { el, toast, confirmDialog, navigate } from '../ui.js';
 import { SPECIES, STATUSES, normalizeLayout } from '../constants.js';
+import { getScope, clampScope } from '../scope.js';
 
 const currentYear = () => new Date().getFullYear();
 
@@ -41,14 +42,16 @@ function makeSelect(values, keyPrefix, selected) {
 // Row picker built from the configured layout, grouped by orchard so it is
 // obvious which orchard a row belongs to. Rows that only exist because trees
 // already use them are included too (shown under the first orchard).
-function makeRowSelect(layout, trees, selectedRow) {
+function makeRowSelect(layout, trees, selectedRow, scope = null) {
   const areaName = (i) => layout.areas[i].name || t('map.area_fallback', { n: i + 1 });
   const known = new Map(layout.rows.map((r) => [r.number, r.area]));
   for (const tr of trees) {
     const n = Number(tr.row);
     if (Number.isFinite(n) && n > 0 && !known.has(n)) known.set(n, 0);
   }
-  const rowsSorted = [...known.entries()].sort((a, b) => a[0] - b[0]);
+  let rowsSorted = [...known.entries()].sort((a, b) => a[0] - b[0]);
+  // New trees while scoped to one orchard: offer only that orchard's rows.
+  if (scope !== null) rowsSorted = rowsSorted.filter(([, area]) => area === scope);
   const sel = el('select', {});
   if (layout.areas.length > 1) {
     layout.areas.forEach((a, i) => {
@@ -105,14 +108,14 @@ function firstFreePosition(trees, row) {
 }
 
 // Inputs + field nodes shared by single-new and edit; status only when editing.
-function treeFields(tree, layout, trees) {
+function treeFields(tree, layout, trees, scope = null) {
   const inputs = {
     label: el('input', { type: 'text', required: true, placeholder: t('tree.label_hint'), value: tree ? tree.label : '' }),
     species: makeSelect(SPECIES, 'species', tree ? tree.species : SPECIES[0]),
     variety: el('input', { type: 'text', placeholder: t('tree.variety_hint'), value: (tree && tree.variety) || '' }),
     plantedYear: el('input', { type: 'number', min: 2000, max: currentYear(), value: (tree && tree.plantedYear) || currentYear() }),
     rootstock: el('input', { type: 'text', value: (tree && tree.rootstock) || '' }),
-    row: makeRowSelect(layout, trees, tree ? tree.row : null),
+    row: makeRowSelect(layout, trees, tree ? tree.row : null, tree ? null : scope),
     position: el('input', { type: 'number', min: 1, value: (tree && tree.position) || 1 }),
     notes: el('textarea', { value: (tree && tree.notes) || '' }),
   };
@@ -195,7 +198,7 @@ async function deleteTree(tree) {
 async function renderSingle(container) {
   const layout = normalizeLayout(await getSetting('layout'));
   const trees = await getAll('trees');
-  const { inputs, nodes } = treeFields(null, layout, trees);
+  const { inputs, nodes } = treeFields(null, layout, trees, clampScope(getScope(), layout));
   container.append(
     el('h1', { class: 'page-title' }, t('tree.new')),
     buildForm(nodes, () => saveTree(null, inputs)),
@@ -266,7 +269,7 @@ async function renderBulk(container) {
   const trees = await getAll('trees');
 
   const layout = normalizeLayout(await getSetting('layout'));
-  const rowSel = makeRowSelect(layout, trees, null);
+  const rowSel = makeRowSelect(layout, trees, null, clampScope(getScope(), layout));
   const initialRow = Math.max(1, parseInt(rowSel.value, 10) || 1);
   const inputs = {
     species: makeSelect(SPECIES, 'species', SPECIES[0]),

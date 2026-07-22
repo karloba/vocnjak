@@ -1,10 +1,11 @@
 // Record form: one form for all six record types with a bulk tree selector.
 // Routes: #/record/new (?type=&tree=) and #/record/:id/edit.
 
-import { get, getAll, put, del, uid } from '../db.js';
+import { get, getAll, put, del, uid, getSetting } from '../db.js';
 import { t } from '../i18n.js';
 import { el, toast, confirmDialog, emptyState, speciesDot, navigate, todayISO } from '../ui.js';
-import { RECORD_TYPES, RECORD_ICONS, CARE_SUBTYPES, PRUNE_KINDS, SEVERITIES, SPECIES } from '../constants.js';
+import { RECORD_TYPES, RECORD_ICONS, CARE_SUBTYPES, PRUNE_KINDS, SEVERITIES, SPECIES, normalizeLayout } from '../constants.js';
+import { getScope, clampScope, filterTreesByScope } from '../scope.js';
 
 const REQUIRED_FIELDS = {
   spray: ['product'],
@@ -38,10 +39,15 @@ export async function render(container, params) {
     }
   }
 
-  // Selectable trees: alive ones, plus any tree already on the record being edited.
+  // Selectable trees: alive ones in the current orchard scope, plus any tree
+  // already on the record being edited (even if outside the scope).
+  const layout = normalizeLayout(await getSetting('layout'));
+  const scope = clampScope(getScope(), layout);
   const keepIds = new Set(editing ? record.treeIds || [] : []);
-  const trees = (await getAll('trees'))
-    .filter((tree) => tree.status === 'alive' || keepIds.has(tree.id))
+  const allTrees = await getAll('trees');
+  const scopedIds = new Set(filterTreesByScope(allTrees, layout, scope).map((tree) => tree.id));
+  const trees = allTrees
+    .filter((tree) => (tree.status === 'alive' && scopedIds.has(tree.id)) || keepIds.has(tree.id))
     .sort(sortTrees);
 
   const title = el('h1', { class: 'page-title' }, editing ? t('rec.edit') : t('rec.new'));
