@@ -64,7 +64,9 @@ function effectiveAreas(layout, trees) {
   for (const [number, info] of [...rowMap.entries()].sort((a, b) => a[0] - b[0])) {
     (areas[info.area] || areas[0]).rows.push({ number, positions: info.positions });
   }
-  return areas.filter((a) => a.rows.length);
+  // Keep empty areas: a freshly added orchard must stay visible on the map so
+  // the user sees it exists and gets pointed at Settings to add rows.
+  return areas;
 }
 
 function buildSvg(rows, trees) {
@@ -148,7 +150,13 @@ export async function render(container) {
     if (areaGroups.length > 1) {
       container.append(el('h2', { class: 'section-title' }, area.name));
     }
-    container.append(el('div', { class: 'map-wrap' }, buildSvg(area.rows, trees)));
+    if (area.rows.length) {
+      container.append(el('div', { class: 'map-wrap' }, buildSvg(area.rows, trees)));
+    } else {
+      container.append(el('div', { class: 'card' },
+        el('p', { class: 'hint', style: 'margin:0' }, t('map.area_empty')),
+      ));
+    }
   }
 
   container.append(

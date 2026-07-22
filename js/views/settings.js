@@ -36,18 +36,61 @@ export async function render(container) {
 
   function drawLayout() {
     layoutHost.innerHTML = '';
+
+    const rowLine = (row) => el('div', { class: 'row', style: 'margin-bottom:8px' },
+      el('span', { style: 'flex:0 0 auto' }, t('map.row', { n: row.number })),
+      el('input', {
+        type: 'number',
+        min: '1',
+        max: '60',
+        value: row.positions,
+        style: 'width:80px;flex:0 0 auto',
+        oninput: (e) => { row.positions = e.target.value; },
+      }),
+      el('span', { class: 'muted', style: 'flex:0 0 auto' }, t('set.positions')),
+      areas.length > 1 ? el('select', {
+        'aria-label': t('set.area'),
+        style: 'flex:1;min-width:104px',
+        onchange: (e) => { row.area = Number(e.target.value); drawLayout(); },
+      }, areas.map((a, i) => el('option', { value: i, selected: row.area === i }, areaName(i))))
+        : el('span', { style: 'flex:1' }),
+      el('button', {
+        class: 'btn-icon',
+        'aria-label': t('common.delete'),
+        disabled: rows.length <= 1,
+        onclick: () => { rows.splice(rows.indexOf(row), 1); drawLayout(); },
+      }, '✕'),
+    );
+
+    // One block per orchard: name, its rows, its own "add row" button — so a
+    // new row always lands in the orchard it was added under.
+    areas.forEach((area, ai) => {
+      layoutHost.append(
+        el('div', { class: 'row', style: ai > 0 ? 'margin:16px 0 8px' : 'margin-bottom:8px' },
+          areas.length > 1 ? el('span', { class: 'muted', style: 'flex:0 0 auto' }, `${ai + 1}.`) : null,
+          el('input', {
+            type: 'text',
+            value: area.name,
+            placeholder: t('set.area_name_ph'),
+            oninput: (e) => { area.name = e.target.value; },
+          }),
+        ),
+        ...rows.filter((r) => r.area === ai).map(rowLine),
+        el('div', { class: 'row', style: 'margin-bottom:4px;justify-content:flex-end' },
+          el('button', {
+            class: 'btn btn-ghost btn-sm',
+            onclick: () => {
+              const next = rows.length ? Math.max(...rows.map((r) => r.number)) + 1 : 1;
+              rows.push({ number: next, positions: 10, area: ai });
+              drawLayout();
+            },
+          }, t('set.add_row')),
+        ),
+      );
+    });
+
     layoutHost.append(
-      // Orchard areas: one name input each. Rows are assigned to an area below.
-      ...areas.map((area, i) => el('div', { class: 'row', style: 'margin-bottom:8px' },
-        el('span', { class: 'muted', style: 'flex:0 0 auto' }, `${i + 1}.`),
-        el('input', {
-          type: 'text',
-          value: area.name,
-          placeholder: t('set.area_name_ph'),
-          oninput: (e) => { area.name = e.target.value; },
-        }),
-      )),
-      el('div', { class: 'row', style: 'margin-bottom:16px;justify-content:flex-end' },
+      el('div', { class: 'btn-row' },
         el('button', {
           class: 'btn btn-ghost btn-sm',
           onclick: () => { areas.push({ name: '' }); drawLayout(); },
@@ -61,38 +104,6 @@ export async function render(container) {
             drawLayout();
           },
         }, t('set.remove_area')),
-      ),
-      ...rows.map((row) => el('div', { class: 'row', style: 'margin-bottom:8px' },
-        el('span', { style: 'flex:0 0 auto' }, t('map.row', { n: row.number })),
-        el('input', {
-          type: 'number',
-          min: '1',
-          max: '60',
-          value: row.positions,
-          style: 'width:80px;flex:0 0 auto',
-          oninput: (e) => { row.positions = e.target.value; },
-        }),
-        el('span', { class: 'muted', style: 'flex:0 0 auto' }, t('set.positions')),
-        areas.length > 1 ? el('select', {
-          'aria-label': t('set.area'),
-          style: 'flex:1;min-width:104px',
-          onchange: (e) => { row.area = Number(e.target.value); },
-        }, areas.map((a, i) => el('option', { value: i, selected: row.area === i }, areaName(i)))) : null,
-      )),
-      el('div', { class: 'btn-row' },
-        el('button', {
-          class: 'btn btn-ghost btn-sm',
-          onclick: () => {
-            const last = rows.length ? Math.max(...rows.map((r) => r.number)) : 0;
-            rows.push({ number: last + 1, positions: 10, area: areas.length - 1 });
-            drawLayout();
-          },
-        }, t('set.add_row')),
-        el('button', {
-          class: 'btn btn-ghost btn-sm',
-          disabled: rows.length <= 1,
-          onclick: () => { rows.pop(); drawLayout(); },
-        }, t('set.remove_row')),
         el('button', {
           class: 'btn btn-primary btn-sm',
           onclick: async () => {

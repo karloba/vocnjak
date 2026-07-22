@@ -84,6 +84,7 @@ const dict = {
     'tree.plantedYear': 'Year planted',
     'tree.rootstock': 'Rootstock',
     'tree.row': 'Row',
+    'tree.row_manage': 'Rows and orchards are set up in Settings.',
     'tree.position': 'Position',
     'tree.status': 'Status',
     'tree.age': 'Age',
@@ -161,6 +162,7 @@ const dict = {
     'map.row': 'Row {n}',
     'map.hint': 'Tap a tree to open it.',
     'map.area_fallback': 'Orchard {n}',
+    'map.area_empty': 'No rows in this orchard yet — add them in Settings → Orchard layout.',
 
     'set.title': 'Settings',
     'set.language': 'Language',
@@ -277,6 +279,7 @@ const dict = {
     'tree.plantedYear': 'Godina sadnje',
     'tree.rootstock': 'Podloga',
     'tree.row': 'Red',
+    'tree.row_manage': 'Redovi i voćnjaci uređuju se u Postavkama.',
     'tree.position': 'Pozicija',
     'tree.status': 'Status',
     'tree.age': 'Starost',
@@ -354,6 +357,7 @@ const dict = {
     'map.row': 'Red {n}',
     'map.hint': 'Dodirnite stablo da ga otvorite.',
     'map.area_fallback': 'Voćnjak {n}',
+    'map.area_empty': 'U ovom voćnjaku još nema redova — dodajte ih u Postavkama (Raspored voćnjaka).',
 
     'set.title': 'Postavke',
     'set.language': 'Jezik',

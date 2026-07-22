@@ -1,9 +1,9 @@
 // Tree form: single add (#/tree/new), bulk add (#/tree/new?bulk=1), edit (#/tree/:id/edit).
 
-import { get, getAll, put, bulkPut, uid, deleteTreeCascade } from '../db.js';
+import { get, getAll, put, bulkPut, uid, deleteTreeCascade, getSetting } from '../db.js';
 import { t } from '../i18n.js';
 import { el, toast, confirmDialog, navigate } from '../ui.js';
-import { SPECIES, STATUSES } from '../constants.js';
+import { SPECIES, STATUSES, normalizeLayout } from '../constants.js';
 
 const currentYear = () => new Date().getFullYear();
 
@@ -38,6 +38,42 @@ function makeSelect(values, keyPrefix, selected) {
   return sel;
 }
 
+// Row picker built from the configured layout, grouped by orchard so it is
+// obvious which orchard a row belongs to. Rows that only exist because trees
+// already use them are included too (shown under the first orchard).
+function makeRowSelect(layout, trees, selectedRow) {
+  const areaName = (i) => layout.areas[i].name || t('map.area_fallback', { n: i + 1 });
+  const known = new Map(layout.rows.map((r) => [r.number, r.area]));
+  for (const tr of trees) {
+    const n = Number(tr.row);
+    if (Number.isFinite(n) && n > 0 && !known.has(n)) known.set(n, 0);
+  }
+  const rowsSorted = [...known.entries()].sort((a, b) => a[0] - b[0]);
+  const sel = el('select', {});
+  if (layout.areas.length > 1) {
+    layout.areas.forEach((a, i) => {
+      const rowsIn = rowsSorted.filter(([, area]) => area === i);
+      if (!rowsIn.length) return;
+      sel.appendChild(el('optgroup', { label: areaName(i) },
+        rowsIn.map(([n]) => el('option', { value: n }, t('map.row', { n }))),
+      ));
+    });
+  } else {
+    for (const [n] of rowsSorted) sel.appendChild(el('option', { value: n }, t('map.row', { n })));
+  }
+  sel.value = String(selectedRow ?? '');
+  if (!sel.value && rowsSorted.length) sel.value = String(rowsSorted[0][0]);
+  return sel;
+}
+
+function rowField(control) {
+  return el('label', { class: 'field' },
+    el('span', {}, t('tree.row')),
+    control,
+    el('small', { class: 'hint', style: 'display:block;margin-top:4px' }, t('tree.row_manage')),
+  );
+}
+
 // Shared shell: .card form with a .form-grid and Cancel / Save btn-row.
 function buildForm(fieldNodes, onSave) {
   return el('form', {
@@ -69,14 +105,14 @@ function firstFreePosition(trees, row) {
 }
 
 // Inputs + field nodes shared by single-new and edit; status only when editing.
-function treeFields(tree) {
+function treeFields(tree, layout, trees) {
   const inputs = {
     label: el('input', { type: 'text', required: true, placeholder: t('tree.label_hint'), value: tree ? tree.label : '' }),
     species: makeSelect(SPECIES, 'species', tree ? tree.species : SPECIES[0]),
     variety: el('input', { type: 'text', placeholder: t('tree.variety_hint'), value: (tree && tree.variety) || '' }),
     plantedYear: el('input', { type: 'number', min: 2000, max: currentYear(), value: (tree && tree.plantedYear) || currentYear() }),
     rootstock: el('input', { type: 'text', value: (tree && tree.rootstock) || '' }),
-    row: el('input', { type: 'number', min: 1, value: (tree && tree.row) || 1 }),
+    row: makeRowSelect(layout, trees, tree ? tree.row : null),
     position: el('input', { type: 'number', min: 1, value: (tree && tree.position) || 1 }),
     notes: el('textarea', { value: (tree && tree.notes) || '' }),
   };
@@ -88,7 +124,7 @@ function treeFields(tree) {
     field(t('tree.variety'), inputs.variety),
     field(t('tree.plantedYear'), inputs.plantedYear),
     field(t('tree.rootstock'), inputs.rootstock),
-    field(t('tree.row'), inputs.row),
+    rowField(inputs.row),
     field(t('tree.position'), inputs.position),
   ];
   if (inputs.status) nodes.push(field(t('tree.status'), inputs.status));
@@ -157,7 +193,9 @@ async function deleteTree(tree) {
 }
 
 async function renderSingle(container) {
-  const { inputs, nodes } = treeFields(null);
+  const layout = normalizeLayout(await getSetting('layout'));
+  const trees = await getAll('trees');
+  const { inputs, nodes } = treeFields(null, layout, trees);
   container.append(
     el('h1', { class: 'page-title' }, t('tree.new')),
     buildForm(nodes, () => saveTree(null, inputs)),
@@ -170,7 +208,9 @@ async function renderEdit(container, id) {
     container.append(el('div', { class: 'card' }, t('tree.not_found')));
     return;
   }
-  const { inputs, nodes } = treeFields(tree);
+  const layout = normalizeLayout(await getSetting('layout'));
+  const trees = await getAll('trees');
+  const { inputs, nodes } = treeFields(tree, layout, trees);
   container.append(
     el('h1', { class: 'page-title' }, t('tree.edit')),
     buildForm(nodes, () => saveTree(tree, inputs)),
@@ -225,17 +265,20 @@ async function saveBulkInner(inputs) {
 async function renderBulk(container) {
   const trees = await getAll('trees');
 
+  const layout = normalizeLayout(await getSetting('layout'));
+  const rowSel = makeRowSelect(layout, trees, null);
+  const initialRow = Math.max(1, parseInt(rowSel.value, 10) || 1);
   const inputs = {
     species: makeSelect(SPECIES, 'species', SPECIES[0]),
     variety: el('input', { type: 'text', placeholder: t('tree.variety_hint') }),
     plantedYear: el('input', { type: 'number', min: 2000, max: currentYear(), value: currentYear() }),
     rootstock: el('input', { type: 'text' }),
-    row: el('input', { type: 'number', min: 1, value: 1 }),
-    startPosition: el('input', { type: 'number', min: 1, value: firstFreePosition(trees, 1) }),
+    row: rowSel,
+    startPosition: el('input', { type: 'number', min: 1, value: firstFreePosition(trees, initialRow) }),
     count: el('input', { type: 'number', min: 1, max: 50, value: 5 }),
   };
   // Changing the row re-suggests the first free position in that row.
-  inputs.row.addEventListener('input', () => {
+  inputs.row.addEventListener('change', () => {
     inputs.startPosition.value = firstFreePosition(trees, Math.max(1, intVal(inputs.row, 1)));
   });
 
@@ -244,7 +287,7 @@ async function renderBulk(container) {
     field(t('tree.variety'), inputs.variety),
     field(t('tree.plantedYear'), inputs.plantedYear),
     field(t('tree.rootstock'), inputs.rootstock),
-    field(t('tree.row'), inputs.row),
+    rowField(inputs.row),
     field(t('tree.startPosition'), inputs.startPosition),
     field(t('tree.count'), inputs.count),
   ];
