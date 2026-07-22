@@ -4,7 +4,7 @@
 import { getAll, getSetting } from '../db.js';
 import { t, getLang, formatDate } from '../i18n.js';
 import { el, emptyState, speciesDot, navigate, fmtKg, todayISO, addDaysISO } from '../ui.js';
-import { RECORD_ICONS, SPECIES } from '../constants.js';
+import { RECORD_ICONS, SPECIES, normalizeLayout } from '../constants.js';
 
 function recordSummary(r) {
   switch (r.type) {
@@ -103,21 +103,38 @@ export async function render(container) {
     ),
   );
 
-  // ----- 5. Yield by species (current year) -----
+  // ----- 5. Yield by species (current year), split per orchard area -----
   if (trees.length) {
     container.append(el('h2', { class: 'section-title' }, t('dash.yield_year', { year })));
+    const layout = normalizeLayout(await getSetting('layout'));
+    const rowToArea = new Map(layout.rows.map((r) => [r.number, r.area]));
+    const areaOf = (tree) => rowToArea.get(Number(tree.row)) ?? 0;
+    const areaName = (i) => layout.areas[i].name || t('map.area_fallback', { n: i + 1 });
+    const multiArea = layout.areas.length > 1;
+
     // A multi-tree harvest's total is split evenly across its (still existing)
-    // trees, then summed per species.
-    const totals = {};
+    // trees, then summed per orchard area and species.
+    const areaTotals = layout.areas.map(() => ({}));
     for (const r of harvestsThisYear) {
       const found = (r.treeIds || []).map((id) => treeMap.get(id)).filter(Boolean);
       if (!found.length) continue;
       const share = (Number(r.quantityKg) || 0) / found.length;
-      for (const tree of found) totals[tree.species] = (totals[tree.species] || 0) + share;
+      for (const tree of found) {
+        const totals = areaTotals[areaOf(tree)] || areaTotals[0];
+        totals[tree.species] = (totals[tree.species] || 0) + share;
+      }
     }
-    const speciesRows = SPECIES.filter((s) => totals[s]);
-    if (speciesRows.length) {
-      container.append(el('div', { class: 'card' },
+
+    const blocks = [];
+    areaTotals.forEach((totals, i) => {
+      const speciesRows = SPECIES.filter((s) => totals[s]);
+      if (!speciesRows.length) return;
+      const subtotal = speciesRows.reduce((sum, s) => sum + totals[s], 0);
+      blocks.push(el('div', { style: blocks.length ? 'margin-top:14px' : null },
+        multiArea ? el('div', { class: 'row-between', style: 'margin-bottom:4px' },
+          el('strong', {}, areaName(i)),
+          el('span', { class: 'muted' }, fmtKg(subtotal)),
+        ) : null,
         el('table', { class: 'yield-table' },
           el('tbody', {},
             speciesRows.map((s) => el('tr', {},
@@ -127,6 +144,10 @@ export async function render(container) {
           ),
         ),
       ));
+    });
+
+    if (blocks.length) {
+      container.append(el('div', { class: 'card' }, blocks));
     } else {
       container.append(el('p', { class: 'hint' }, t('dash.no_yield', { year })));
     }
