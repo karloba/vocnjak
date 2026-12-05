@@ -3,6 +3,9 @@
 vocnjak-*.csv
 backups/
 
+# Claude artifact port lives on claude.ai, not in this repo
+artifact/
+
 # OS noise
 Thumbs.db
 .DS_Store
